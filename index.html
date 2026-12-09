@@ -3,6 +3,9 @@
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"/>
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"/>
+  <meta http-equiv="Pragma" content="no-cache"/>
+  <meta http-equiv="Expires" content="0"/>
   <title>Kleinanzeigen Hero</title>
 
   <link rel="manifest" href="./manifest.json">
@@ -523,6 +526,7 @@
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:var(--sp3); gap: 10px;">
         <h2 style="font-size:1.3rem;">Finanzstatistik</h2>
         <div style="display:flex; align-items:center; gap:6px;">
+          <button type="button" class="btn-cloud-mini secondary" onclick="window.loadFromCloud()" title="Statistik aus Cloud aktualisieren">🔄 Sync</button>
           <span style="font-size:12px; color:var(--muted); font-weight:bold;">Jahr:</span>
           <select id="statsYear" class="select" style="width:auto; padding:6px 10px; font-size:13px; font-weight:bold;"></select>
         </div>
@@ -705,6 +709,6 @@
   </div>
 
   <!-- SCRIPT EINBINDUNG -->
-  <script src="./app.js?v=51.0"></script>
+  <script src="./app.js?v=52.0"></script>
 </body>
 </html>
