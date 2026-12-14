@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hero-app-offline-v1';
+const CACHE_NAME = 'hero-app-offline-v2';
 
 // Diese Dateien werden auf dem Handy gespeichert
 const FILES_TO_CACHE = [

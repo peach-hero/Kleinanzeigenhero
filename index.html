@@ -425,8 +425,9 @@
 
     <!-- PAGE: Historie -->
     <section id="page-sold" class="page">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:var(--sp3); gap: 10px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:var(--sp3); gap: 8px;">
         <input type="text" id="soldSearch" class="input" placeholder="🔍 Verkäufe durchsuchen..." oninput="window.renderSold()">
+        <button type="button" class="btn-cloud-mini secondary" onclick="window.loadFromCloud()" title="Historie aus Cloud laden">🔄 Sync</button>
         <span class="chip stack" id="soldCountBadge" style="white-space:nowrap;">0 Verkäufe</span>
       </div>
       <div id="soldContent"></div>
@@ -507,7 +508,7 @@
             <div class="grid2">
               <div class="form-group">
                 <label class="form-label">Datum</label>
-<input type="date" id="terminDatum" class="input" style="cursor:pointer;" onclick="try{this.showPicker()}catch(e){}" required>
+                <input type="date" id="terminDatum" class="input" style="cursor:pointer;" onclick="try{this.showPicker()}catch(e){}" required>
               </div>
               <div class="form-group">
                 <label class="form-label">Uhrzeit</label>
@@ -709,6 +710,6 @@
   </div>
 
   <!-- SCRIPT EINBINDUNG -->
-  <script src="./app.js?v=52.0"></script>
+  <script src="./app.js?v=55.0"></script>
 </body>
 </html>
