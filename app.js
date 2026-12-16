@@ -311,7 +311,7 @@ function ensureCatalogIntegrity(){
   if(!state.master) state.master = {};
   const m = state.master;
   if(!m.catalog || typeof m.catalog !== 'object') m.catalog = {};
-  ['articleLogos','typeLogos','groupLogos','colorImages','doorOVP','bestaCustomEks'].forEach(k => { if(!isObj(m[k])) m[k] = {}; });
+  ['articleLogos','typeLogos','groupLogos','colorImages','doorOVP','bestaCustomEks','liveAds','setPrices'].forEach(k => { if(!isObj(m[k])) m[k] = {}; });
   if(!Array.isArray(m.images)) m.images = [];
   if(!Array.isArray(m.imageCategories) || !m.imageCategories.length) m.imageCategories = [...DEFAULT_IMAGE_CATEGORIES];
   if(!isObj(m.categorizedImages)) m.categorizedImages = {};
@@ -327,6 +327,7 @@ function ensureCatalogIntegrity(){
   }
   if(!m.catalog.Besta) m.catalog.Besta = {};
   if(!m.catalog.Besta['Tür']) m.catalog.Besta['Tür'] = { articles:[...DEFAULT_BESTA_TUEREN], sizes:['64','38','26'], colors:['Weiß','Schwarzbraun'] };
+  if(!m.catalog.Besta['Deckplatte']) m.catalog.Besta['Deckplatte'] = { articles:['Deckplatte'], sizes:['180','240'], colors:['Weiß','Schwarzbraun'] };
   if(!m.catalog.Besta['Korpus Bauteil']) m.catalog.Besta['Korpus Bauteil'] = { articles:['Seite','Oben/Unten','Oben/Unten TV','Mitte','Mitte TV'], sizes:[], colors:['Weiß','Schwarzbraun'] };
 }
 
@@ -934,6 +935,7 @@ function renderBestaKorpus(){
     });
     bHtml += `<div style="margin-bottom:12px;background:var(--surface2);padding:10px;border-radius:8px;border:1px solid var(--border);"><div style="font-weight:800;color:var(--text);margin-bottom:8px;font-size:13px;text-transform:uppercase;">${esc(p)} (${esc(col)})</div><div style="display:flex;gap:10px;flex-wrap:wrap;">${inner || '<div class="muted" style="font-size:12px;">Keine Bestände in dieser Farbe vorhanden.</div>'}</div></div>`;
   });
+  bHtml += plateSectionHtml(col);
   bc.innerHTML = bHtml;
 }
 window.renderBestaManager = function(){
@@ -1714,64 +1716,395 @@ const ruleKorpusse = r => Array.isArray(r.korpusModels) ? r.korpusModels : (r.ko
 window.renderSetRulesList = function(){
   const cont = g('setRulesList'); if(!cont) return;
   const rules = state.master.setRules || [];
-  cont.innerHTML = rules.length ? rules.map(r => {
+  const note = '<div style="font-size:11px; color:var(--muted); margin-bottom:8px;">Ein Set = Korpus + Türen <b>eines Modells in einer Farbe</b>. Angezeigt werden <b>nur Korpusse, die zu einer deiner Regeln passen</b> (z. B. Longboard = 3× Gr. 64, TV Bank 120 = 2× Gr. 38) – Einzelkorpusse 60 cm erscheinen also nicht. Kombis: <b>Longboard 180 = Korpus 120 + Korpus 60 + Deckplatte 180</b> und <b>240 = zwei Korpusse mit zusammen 240 cm + Deckplatte 240</b> (z. B. 2× TV Bank 120 → TV Bank 240) (Deckplatten unter Besta → Korpusse).</div>';
+  cont.innerHTML = note + (rules.length ? rules.map(r => {
     const dSz = ruleDoorSize(r), dCnt = Math.max(1, parseInt(r.doorCount || r.reqs?.[dSz] || 2)), kList = ruleKorpusse(r);
     return `<div style="background:var(--surface2); border:1px solid var(--border); border-radius:8px; padding:10px 12px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; gap:10px;"><div><b style="font-size:13px; color:var(--text);">„${esc(r.customText || r.pattern || r.namePattern || 'Eigenes Set')}“</b><div style="font-size:11px; color:var(--muted); margin-top:3px;">Bedingung: <b>Mind. ${dCnt}x Türen</b> gleicher Farbe in <b>Gr. ${esc(dSz)}</b>${kList.length ? `<br>Korpusse: <b>${esc(kList.join(', '))}</b>` : ' (Nur Türen)'}</div></div><button type="button" class="btn btn-danger" style="padding:4px 8px; font-size:11px; min-height:26px;" onclick="window.deleteSetRule(${J(r.id)})">🗑</button></div>`;
-  }).join('') : '<div class="empty">Keine Badge-Regeln hinterlegt.</div>';
+  }).join('') : '<div class="empty">Keine Badge-Regeln hinterlegt.</div>');
 };
-function computeActiveSetBadges(){
-  const rules = state.master?.setRules || [], bCat = state.master?.catalog?.Besta || {};
-  const doorArts = new Set(DEFAULT_BESTA_TUEREN); (bCat['Tür']?.articles || []).forEach(a => doorArts.add(a));
-  const colors = new Set(['Weiß', 'Schwarzbraun']);
-  state.open.forEach(i => {
-    if(i && norm(i.group) === 'besta'){ if(norm(i.productType).includes('tür') && i.article) doorArts.add(i.article); if(i.color) colors.add(i.color); }
-  });
-  const matches = [];
-  rules.forEach(rule => {
-    const baseText = (rule.customText || rule.pattern || rule.namePattern || 'Set').trim(), dSz = ruleDoorSize(rule), dCnt = Math.max(1, parseInt(rule.doorCount || rule.reqs?.[dSz] || 2)), kModels = ruleKorpusse(rule);
-    colors.forEach(col => {
-      let baubare = [];
-      if(kModels.length){ baubare = kModels.filter(km => getBestaPoss(km, col) > 0); if(!baubare.length) return; }
-      doorArts.forEach(art => {
-        const avail = getTuerQty(art, dSz, col);
-        if(avail >= dCnt) matches.push({ ruleId: rule.id, categoryName: baseText, title: `${baseText} ${art} ${col}`.replace(/\s+/g, ' ').trim(), doorArt: art, doorSize: dSz, doorCount: dCnt, availDoors: avail, color: col, baubareKorpusse: baubare });
-      });
-    });
-  });
-  return matches;
+// ==================== SET-ASSISTENT ====================
+// Regel-Logik: ein Set = Korpus (oder Kombination) + Türen EINES Modells in EINER Farbe.
+// Türen pro Korpus aus den Maßen: Spalten à 60 cm; Höhe 64 → 1× Gr. 64 oder Gr. 38 + Gr. 26 je Spalte; Höhe 38 → Gr. 38.
+// Kombination: zwei Korpusse gleicher Höhe/Tiefe/Farbe + Deckplatte mit der Summe der Breiten (z. B. 120 + 60 + Deckplatte 180).
+let setMixed = false, setOnlyMatch = false;
+const COL_W = 60, TITLE_MAX = 65;
+
+function korpusGeom(model){
+  const def = BESTA_KORPUS_MODELS[model]; if(!def) return null;
+  const [h, t, w] = def.dim.split('x').map(s => parseInt(s.trim()));   // interne Schreibweise: H x T x B
+  const cols = Math.max(1, Math.round(w / COL_W)), levels = h >= 190 ? 3 : (h >= 120 ? 2 : 1);
+  return { h, t, w, cols, levels, slots: cols * levels };
 }
+const needsSig = needs => Object.keys(needs).sort().map(k => k + ':' + needs[k]).join(',');
+const needsLabel = needs => Object.keys(needs).sort((a, b) => b - a).map(sz => `${needs[sz]}× Gr. ${sz}`).join(' + ');
+const ruleCount = r => Math.max(1, parseInt(r.doorCount || r.reqs?.[ruleDoorSize(r)] || 2));
+const ruleName = r => String(r.customText || r.pattern || r.namePattern || '').trim();
+// Name der passenden Regel (z. B. „TV Bank 180“ für 3× Gr. 38) – nur zur Anzeige
+function ruleLabel(needs, models){
+  const sizes = Object.keys(needs); if(sizes.length !== 1) return '';
+  const r = (state.master.setRules || []).find(x => ruleDoorSize(x) === sizes[0] && ruleCount(x) === needs[sizes[0]] && (!ruleKorpusse(x).length || models.some(m => ruleKorpusse(x).includes(m))));
+  return r ? ruleName(r) : '';
+}
+const mainNeeds = (h, slots) => (h <= 40 ? { '38': slots } : { '64': slots });
+// Passt ein Korpus (oder die Kombi) zu einer deiner Regeln? → Name der Regel, sonst ''
+function korpusRule(models, h, slots){
+  const rules = state.master.setRules || [], need = mainNeeds(h, slots), sz = Object.keys(need)[0];
+  const r = rules.find(x => ruleKorpusse(x).length ? models.every(m => ruleKorpusse(x).includes(m)) : (ruleDoorSize(x) === sz && ruleCount(x) === need[sz]));
+  return r ? (ruleName(r) || needsLabel(need)) : '';
+}
+function variantsFor(h, slots, models){
+  const list = [], add = needs => { const sig = needsSig(needs); if(!list.some(v => v.sig === sig)) list.push({ sig, needs }); };
+  if(h <= 40) add({ '38': slots });
+  else {
+    const ks = setMixed ? Array.from({ length: slots + 1 }, (_, i) => i) : [0, slots];
+    ks.forEach(k => { const n = {}; if(slots - k > 0) n['64'] = slots - k; if(k > 0){ n['38'] = k; n['26'] = k; } add(n); });
+  }
+  if(models.length === 1) (state.master.setRules || []).forEach(r => {   // Regeln MIT gewähltem Korpus ergänzen dessen Varianten
+    if(ruleKorpusse(r).includes(models[0])) add({ [ruleDoorSize(r)]: ruleCount(r) });
+  });
+  return list;
+}
+function doorStock(){
+  const m = new Map();
+  state.open.forEach(i => {
+    if(!i || norm(i.group) !== 'besta' || !/tür|tuer/.test(norm(i.productType)) || !i.instances?.length) return;
+    const key = `${norm(i.article)}|${norm(i.color || 'Weiß')}`;
+    let e = m.get(key); if(!e){ e = { art: i.article, color: i.color || 'Weiß', qty: {}, items: [] }; m.set(key, e); }
+    const sz = digits(i.size); e.qty[sz] = (e.qty[sz] || 0) + i.instances.length; e.items.push(i);
+  });
+  return [...m.values()];
+}
+// Türen eines Modells/einer Farbe, älteste zuerst
+function resolveDoors(e, needs, exclude){
+  if(!e) return null;
+  const insts = [];
+  for(const [sz, n] of Object.entries(needs)){
+    const pool = [];
+    e.items.forEach(it => { if(digits(it.size) === sz) (it.instances || []).forEach(inst => { if(!exclude || !exclude.has(inst.id)) pool.push({ item: it, inst }); }); });
+    pool.sort((a, b) => String(a.inst.entryDate || '9999').localeCompare(String(b.inst.entryDate || '9999')));
+    if(pool.length < n) return null;
+    insts.push(...pool.slice(0, n));
+  }
+  return { insts };
+}
+function doorOption(e, needs, ovp){
+  const r = resolveDoors(e, needs); if(!r) return null;
+  let ek = 0, days = 0, ovpSum = 0, ovpOk = true; const defects = new Set();
+  r.insts.forEach(p => { ek += num(p.inst.purchasePrice); days = Math.max(days, calcDays(p.inst.entryDate)); if(p.inst.defect) defects.add(String(p.inst.defect).trim()); });
+  Object.entries(needs).forEach(([sz, n]) => { const o = num(ovp[`${e.art}_${sz}`]); if(o > 0) ovpSum += o * n; else ovpOk = false; });
+  return { ek, days, ovp: ovpOk ? ovpSum : 0, defects: [...defects] };
+}
+// ---------- Deckplatten ----------
+const isPlate = i => i && norm(i.group) === 'besta' && norm(i.productType).includes('deckplatte');
+function plateStock(){
+  const m = new Map();
+  state.open.forEach(i => {
+    if(!isPlate(i) || !i.instances?.length) return;
+    const key = `${digits(i.size)}|${norm(i.color || 'Weiß')}`;
+    let e = m.get(key); if(!e){ e = { width: digits(i.size), color: i.color || 'Weiß', qty: 0, items: [] }; m.set(key, e); }
+    e.qty += i.instances.length; e.items.push(i);
+  });
+  return [...m.values()];
+}
+function pickPlate(width, color, exclude){
+  const pool = [];
+  state.open.forEach(i => { if(isPlate(i) && digits(i.size) === String(width) && norm(i.color || 'Weiß') === norm(color)) (i.instances || []).forEach(inst => { if(!exclude || !exclude.has(inst.id)) pool.push({ item: i, inst }); }); });
+  pool.sort((a, b) => String(a.inst.entryDate || '9999').localeCompare(String(b.inst.entryDate || '9999')));
+  return pool[0] || null;
+}
+const getPlateQty = (w, c) => state.open.reduce((s, i) => s + (isPlate(i) && digits(i.size) === String(w) && norm(i.color || 'Weiß') === norm(c) ? (i.instances || []).length : 0), 0);
+window.changeBestaPlateQty = function(w, d){
+  const c = window.bestaGlobalKorpusColor || 'Weiß';
+  if(d > 0){
+    const ek = ekGet(`platte_${w}`, 0), pl = { group:'Besta', productType:'Deckplatte', article:'Deckplatte', size:String(w), color:c, defect:'', purchasePrice:ek, profitshare:false, entryDate:today() };
+    const k = stackKey(pl); let ex = state.open.find(x => x && stackKey(x) === k);
+    if(!ex){ ex = { id: uid(), ...pl, instances: [] }; state.open.unshift(ex); }
+    ex.instances.push({ id: uid(), purchasePrice: ek, profitshare: false, entryDate: today(), defect: '' });
+    toast(`+1 Deckplatte ${w} (${c}) · EK: ${euro(ek)}`);
+  } else {
+    const p = pickPlate(w, c); if(!p) return;
+    p.item.instances = p.item.instances.filter(x => x.id !== p.inst.id); tomb(p.inst.id); toast(`-1 Deckplatte ${w} (${c})`);
+  }
+  touch(); save(); window.renderBestaManager(); window.renderOpen();
+};
+window.setBestaPlateDefaultEk = (w, val) => ekSet(`platte_${w}`, val);
+function plateSectionHtml(col){
+  const sizes = [...new Set(['180', '240', ...plateStock().map(p => p.width)])].sort((a, b) => a - b);
+  const cells = sizes.map(w => { const cnt = getPlateQty(w, col); if(window.bestaHideZero && cnt === 0) return '';
+    return `<div style="display:flex;flex-direction:column;align-items:center;gap:3px;background:var(--bg);padding:4px 8px;border-radius:6px;border:1px solid var(--border);" class="${cnt === 0 ? 'is-zero' : ''}"><div style="display:flex;justify-content:space-between;width:100%;align-items:center;gap:6px;"><span style="font-size:11px;font-weight:700;color:var(--muted);">${esc(w)} cm</span><div class="ek-above-wrap" style="margin-bottom:0;"><span>EK</span><input type="number" step="0.5" class="ek-mini-input" style="width:38px;" value="${esc(ekGet(`platte_${w}`, 0))}" onchange="window.setBestaPlateDefaultEk(${J(w)}, this.value)"><span>€</span></div></div><div class="qty-ctrl"><button type="button" onclick="window.changeBestaPlateQty(${J(w)},-1)">-</button><span>${cnt}</span><button type="button" onclick="window.changeBestaPlateQty(${J(w)},1)">+</button></div></div>`; }).join('');
+  return `<div style="margin-bottom:12px;background:var(--surface2);padding:10px;border-radius:8px;border:1px solid var(--border);"><div style="font-weight:800;color:var(--text);margin-bottom:8px;font-size:13px;text-transform:uppercase;">DECKPLATTE (${esc(col)})</div><div style="display:flex;gap:10px;flex-wrap:wrap;">${cells || '<div class="muted" style="font-size:12px;">Keine Deckplatten in dieser Farbe vorhanden.</div>'}</div></div>`;
+}
+
+function korpusInfo(model, color){
+  const bom = BESTA_BOM[model]; let days = 0; const defects = new Set();
+  for(const [pt, d] of Object.entries(bom)){
+    const pool = [];
+    state.open.forEach(i => { if(i && norm(i.group) === 'besta' && norm(i.productType).includes('bauteil') && norm(i.article) === norm(pt) && String(i.size || '').trim() === String(d.s).trim() && norm(i.color) === norm(color)) (i.instances || []).forEach(x => pool.push(x)); });
+    pool.slice(0, d.q).forEach(x => { days = Math.max(days, calcDays(x.entryDate)); if(x.defect) defects.add(String(x.defect).trim()); });
+  }
+  return { ek: korpusCost(model, color, 0), days, defects: [...defects] };
+}
+const korpusColors = () => { const m = new Map(); state.open.forEach(i => { if(i && norm(i.group) === 'besta' && norm(i.productType).includes('bauteil') && i.color && i.instances?.length) m.set(norm(i.color), i.color); }); return [...m.values()].sort(sortKeys); };
+
+let optCache = { inv: null, flags: '', val: null };
+function buildSetOptions(){
+  const flags = `${setMixed}|${setOnlyMatch}|${JSON.stringify(state.master.setRules || [])}`, cur = inv();
+  if(optCache.inv === cur && optCache.flags === flags) return optCache.val;
+  const stock = doorStock(), plates = plateStock(), ovp = state.master.doorOVP || {}, out = [];
+  const sortOpts = o => o.sort((a, b) => (b.match - a.match) || (b.days - a.days) || sortKeys(a.art, b.art));
+  // Optionen für eine Korpus-Basis (einzeln oder Kombination)
+  const optionsFor = (keyBase, kc, h, slots, models, baseEk, baseDays, baseDefects) => {
+    const options = [];
+    variantsFor(h, slots, models).forEach(v => stock.forEach(e => {
+      const match = norm(e.color) === norm(kc); if(setOnlyMatch && !match) return;
+      const d = doorOption(e, v.needs, ovp); if(!d) return;
+      options.push({ key: `${keyBase}|${norm(e.art)}|${norm(e.color)}|${v.sig}`, kcolor: kc, art: e.art, dcolor: e.color, needs: v.needs, rule: ruleLabel(v.needs, models), match,
+        ek: baseEk + d.ek, days: Math.max(baseDays, d.days), ovp: d.ovp, defects: [...baseDefects, ...d.defects] });
+    }));
+    return sortOpts(options);
+  };
+  korpusColors().forEach(kc => {
+    const avail = Object.keys(BESTA_KORPUS_MODELS).map(model => ({ model, geom: korpusGeom(model), poss: getBestaPoss(model, kc) })).filter(x => x.poss > 0);
+    // 1) Einzelner Korpus
+    const noRules = !(state.master.setRules || []).length;   // ohne Regeln: alles zeigen
+    avail.forEach(({ model, geom, poss }) => {
+      const label = korpusRule([model], geom.h, geom.slots); if(!label && !noRules) return;
+      const ki = korpusInfo(model, kc);
+      const options = optionsFor(`${model}|${norm(kc)}`, kc, geom.h, geom.slots, [model], ki.ek, ki.days, ki.defects);
+      if(options.length) out.push({ kind: 'korpus', model, color: kc, korpusse: [model], poss, geom, kinfo: ki, label, options, maxDays: Math.max(...options.map(o => o.days)) });
+    });
+    // 2) Kombination: 2 Korpusse + Deckplatte (Breite = Summe)
+    for(let i = 0; i < avail.length; i++) for(let j = i; j < avail.length; j++){
+      const A = avail[i], B = avail[j], same = A.model === B.model;
+      if(A.geom.h !== B.geom.h || A.geom.t !== B.geom.t || (same && A.poss < 2)) continue;
+      const [big, small] = A.geom.w >= B.geom.w ? [A, B] : [B, A], W = big.geom.w + small.geom.w;
+      // Erlaubte Kombis: Longboard 180 = 120 + 60 (Höhe 64) · 240 = zwei Korpusse mit zusammen 240 cm (z. B. 120 + 120, 180 + 60)
+      const ok180 = W === 180 && big.geom.w === 120 && small.geom.w === 60 && big.geom.h === 64;
+      if(!(ok180 || W === 240)) continue;
+      const comboLabel = korpusRule([big.model, small.model], big.geom.h, big.geom.slots + small.geom.slots); if(!comboLabel && !noRules) continue;
+      plates.filter(p => p.width === String(W)).forEach(pl => {
+        const pPick = pickPlate(W, pl.color), ka = korpusInfo(big.model, kc), kb = korpusInfo(small.model, kc);
+        const ek = korpusCost(big.model, kc, 0) + korpusCost(small.model, kc, same ? 1 : 0) + num(pPick?.inst?.purchasePrice);
+        const days = Math.max(ka.days, kb.days, calcDays(pPick?.inst?.entryDate)), slots = big.geom.slots + small.geom.slots;
+        const options = optionsFor(`combo|${big.model}|${small.model}|${norm(kc)}|${W}|${norm(pl.color)}`, kc, big.geom.h, slots, [big.model, small.model], ek, days, [...ka.defects, ...kb.defects]);
+        if(!options.length) return;
+        const poss = Math.min(same ? Math.floor(A.poss / 2) : Math.min(A.poss, B.poss), pl.qty);
+        out.push({ kind: 'combo', label: comboLabel, model: `${big.model} + ${small.model}`, color: kc, korpusse: [big.model, small.model], plate: { width: String(W), color: pl.color }, poss,
+          geom: { w: W, h: big.geom.h, t: big.geom.t, slots }, parts: [{ model: big.model, geom: big.geom }, { model: small.model, geom: small.geom }], kinfo: { ek, days }, options, maxDays: Math.max(...options.map(o => o.days)) });
+      });
+    }
+  });
+  out.sort((a, b) => b.maxDays - a.maxDays || sortKeys(a.model, b.model));
+  optCache = { inv: cur, flags, val: out };
+  return out;
+}
+
+// ---------- Anzeigentext ----------
+const adCfg = () => Object.assign({ zustand: 'Gebraucht, siehe Fotos.', ort: 'Hamburg', extra: 'Privatverkauf – keine Garantie und keine Rücknahme.' }, state.master.adTemplate || {});
+const cleanName = m => m.replace(/[()]/g, '').replace(/\s+/g, ' ').trim();
+const doorLines = o => Object.keys(o.needs).sort((a, b) => b - a).map(sz => `• ${o.needs[sz]}x Tür ${o.art} in ${o.dcolor}, 60 x ${sz} cm`);
+const pickTitle = cands => cands.find(t => t.length <= TITLE_MAX) || cands[cands.length - 1].slice(0, TITLE_MAX);
+function adContent(grp, o){
+  const cfg = adCfg(), g = grp.geom, kc = grp.color, doorsT = `${o.art} ${o.dcolor}`, dims = `${g.w}x${g.h}x${g.t}`;
+  let title, lines;
+  if(grp.kind === 'combo'){
+    const nDoors = Object.values(o.needs).reduce((s, n) => s + n, 0);
+    title = pickTitle([`IKEA Besta ${dims} ${kc} + ${nDoors} Türen ${doorsT} mit Deckplatte`, `IKEA Besta ${dims} ${kc} + Türen ${doorsT} + Deckplatte`, `IKEA Besta ${g.w}x${g.h} ${kc} + ${doorsT} + Deckplatte`, `Besta ${g.w}x${g.h} ${doorsT} + Deckplatte`]);
+    lines = [`IKEA Besta Kombination ${g.w} cm – 2 Korpusse mit durchgehender Deckplatte`, '', `Maße gesamt (B x H x T): ${g.w} x ${g.h} x ${g.t} cm, zzgl. Deckplatte`, '', 'Im Set enthalten:',
+      ...grp.parts.map(p => `• 1x Besta Korpus ${cleanName(p.model)} in ${kc} (${p.geom.w} x ${p.geom.h} x ${p.geom.t} cm)`),
+      `• 1x Deckplatte ${grp.plate.width} cm in ${grp.plate.color}`, ...doorLines(o), '', `Zustand: ${cfg.zustand}`];
+  } else {
+    const name = cleanName(grp.model);
+    title = pickTitle([`IKEA Besta ${name} ${dims} ${kc} mit Türen ${doorsT}`, `IKEA Besta ${name} ${dims} ${kc} + ${doorsT}`, `IKEA Besta ${name} ${kc} + ${doorsT}`, `Besta ${name} ${kc} + ${doorsT}`, `Besta ${name} ${doorsT}`]);
+    lines = [`IKEA Besta ${name} – Set mit Türen`, '', `Maße Korpus (B x H x T): ${g.w} x ${g.h} x ${g.t} cm`, '', 'Im Set enthalten:', `• 1x Besta Korpus ${name} in ${kc}`, ...doorLines(o), '', `Zustand: ${cfg.zustand}`];
+  }
+  if(o.defects.length) lines.push(`Hinweis: ${[...new Set(o.defects)].join('; ')}`);
+  lines.push('', `Abholung in ${cfg.ort}.`); if(cfg.extra) lines.push(cfg.extra);
+  return { title, text: lines.join('\n') };
+}
+function collectiveAd(grp){
+  const cfg = adCfg(), prices = state.master.setPrices || {}, g = grp.geom;
+  const opts = grp.options.map((o, i) => { const p = num(prices[o.key]); return `${i + 1}) ${needsLabel(o.needs)} ${o.art} (${o.dcolor})${p > 0 ? ' – ' + euro(p).replace(',00', '') : ''}`; });
+  const isCombo = grp.kind === 'combo', name = isCombo ? `${g.w} cm Kombination mit Deckplatte` : cleanName(grp.model);
+  const head = isCombo ? [`IKEA Besta Kombination ${g.w} cm in ${grp.color}`, `${grp.parts.map(p => cleanName(p.model) + ' ' + p.geom.w + ' cm').join(' + ')} + Deckplatte ${grp.plate.width} cm (${grp.plate.color})`] : [`IKEA Besta ${name} in ${grp.color}`];
+  return { title: pickTitle([`IKEA Besta ${isCombo ? g.w + 'x' + g.h + 'x' + g.t + ' mit Deckplatte' : name + ' ' + g.w + 'x' + g.h + 'x' + g.t} ${grp.color} – Türen zur Auswahl`, `IKEA Besta ${g.w}x${g.h}x${g.t} ${grp.color} – Türen zur Auswahl`]),
+    text: [...head, `Maße (B x H x T): ${g.w} x ${g.h} x ${g.t} cm`, '', 'Türen zur Auswahl (Preis jeweils komplett):', ...opts, '', 'Schreib mir einfach, welche Variante du möchtest.', '', `Zustand: ${cfg.zustand}`, `Abholung in ${cfg.ort}.`, cfg.extra].filter(x => x !== undefined && x !== null).join('\n') };
+}
+
+// ---------- Anzeigen-Register ----------
+const liveAds = () => Object.entries(state.master.liveAds || {}).filter(([, v]) => v);
+const doorEntry = (art, color) => doorStock().find(x => norm(x.art) === norm(art) && norm(x.color) === norm(color));
+function liveAdFeasible(a){
+  const ks = a.korpusse || (a.model ? [a.model] : []), cnt = {};
+  ks.forEach(m => cnt[m] = (cnt[m] || 0) + 1);
+  if(Object.entries(cnt).some(([m, n]) => getBestaPoss(m, a.kcolor) < n)) return false;
+  if(a.plate && getPlateQty(a.plate.width, a.plate.color) < 1) return false;
+  if(a.mode === 'mixed') return false;   // Altlast aus Zwischenversion
+  return !!resolveDoors(doorEntry(a.art, a.dcolor), a.needs);
+}
+const staleLiveAds = () => liveAds().filter(([, a]) => !liveAdFeasible(a));
+window.toggleAdLive = function(gi, oi){
+  const grp = window.__setGroups?.[gi], o = grp?.options[oi]; if(!o) return;
+  if(!state.master.liveAds) state.master.liveAds = {};
+  if(state.master.liveAds[o.key]) state.master.liveAds[o.key] = null;   // null = gelöscht (bleibt beim Sync erhalten)
+  else state.master.liveAds[o.key] = { korpusse: grp.korpusse, kcolor: grp.color, plate: grp.plate || null, art: o.art, dcolor: o.dcolor, needs: o.needs, title: adContent(grp, o).title, since: today() };
+  save(); window.renderPossibleSets(); window.renderOpenSetBadgesBanner();
+};
+window.removeLiveAd = function(key){ if(state.master.liveAds) state.master.liveAds[key] = null; save(); window.renderPossibleSets(); window.renderOpenSetBadgesBanner(); toast('Anzeige aus dem Register entfernt ✓'); };
+
+// ---------- Aktionen ----------
+window.copyText = async function(str){
+  try{ await navigator.clipboard.writeText(str); }
+  catch(e){ const ta = document.createElement('textarea'); ta.value = str; ta.style.cssText = 'position:fixed;opacity:0;'; document.body.appendChild(ta); ta.select(); try{ document.execCommand('copy'); }catch(_){} document.body.removeChild(ta); }
+  toast('In Zwischenablage kopiert ✓');
+};
+window.copyAd = function(gi, oi, what){
+  const grp = window.__setGroups?.[gi]; if(!grp) return;
+  const ad = oi < 0 ? collectiveAd(grp) : adContent(grp, grp.options[oi]);
+  window.copyText(what === 'title' ? ad.title : ad.text);
+};
+window.setOptionPrice = function(gi, oi, val){
+  const o = window.__setGroups?.[gi]?.options[oi]; if(!o) return;
+  if(!state.master.setPrices) state.master.setPrices = {};
+  const p = num(val); state.master.setPrices[o.key] = p > 0 ? p : null; save();
+};
+window.toggleSetMixed = function(){ setMixed = !setMixed; window.renderPossibleSets(); window.renderOpenSetBadgesBanner(); };
+window.toggleSetOnlyMatch = function(){ setOnlyMatch = !setOnlyMatch; window.renderPossibleSets(); window.renderOpenSetBadgesBanner(); };
+window.editAdTemplate = function(){
+  const c = adCfg();
+  const z = prompt('Zustand (Text in der Anzeige):', c.zustand); if(z === null) return;
+  const o = prompt('Ort für die Abholung (nur Stadt/Stadtteil, keine Adresse):', c.ort); if(o === null) return;
+  const x = prompt('Schlusstext (z. B. Privatverkauf-Hinweis):', c.extra); if(x === null) return;
+  state.master.adTemplate = { zustand: z.trim(), ort: o.trim(), extra: x.trim() };
+  save(); window.renderPossibleSets(); toast('Anzeigen-Vorlage gespeichert ✓');
+};
+window.applyOption = function(gi, oi){
+  const grp = window.__setGroups?.[gi], o = grp?.options[oi]; if(!o) return;
+  const inCart = new Set(state.sellCart.map(c => c.inst && c.inst.id));
+  const doors = resolveDoors(doorEntry(o.art, o.dcolor), o.needs, inCart);
+  if(!doors) return toast('Nicht mehr genügend Türen vorhanden.');
+  const plate = grp.plate ? pickPlate(grp.plate.width, grp.plate.color, inCart) : null;
+  if(grp.plate && !plate) return toast('Keine passende Deckplatte mehr vorhanden.');
+  window.closeSetBadgesModal(); window.switchPage('sell');
+  const before = state.sellCart.length;
+  for(const m of grp.korpusse){
+    const n = state.sellCart.length; window.addSellKorpusComplete(m, grp.color);
+    if(state.sellCart.length === n){ state.sellCart.length = before; window.renderSellCart(); window.renderSellQuick(); return; }   // Korpus fehlt → nichts halb hinzufügen
+  }
+  if(plate) state.sellCart.push({ item: plate.item, inst: plate.inst });
+  doors.insts.forEach(p => state.sellCart.push({ item: p.item, inst: p.inst }));
+  setVal('sellBaseName', adContent(grp, o).title);
+  window.renderSellCart(); window.renderSellQuick(); toast('Set in den Verkaufskorb gelegt ✓');
+};
+
+// ---------- Anzeige ----------
 window.renderOpenSetBadgesBanner = function(){
   const banner = g('openSetBadgesBanner'); if(!banner) return;
-  const matches = computeActiveSetBadges(); if(!matches.length){ banner.innerHTML = ''; return; }
-  const cats = {}; matches.forEach(m => { const c = m.categoryName || 'Set'; (cats[c] ||= { name: c, count: 0 }).count++; });
-  banner.innerHTML = `<div style="background:rgba(16, 185, 129, 0.1); border:1px solid var(--c-var-border); border-radius:10px; padding:8px 12px;"><div style="font-size:11px; font-weight:800; color:var(--success); text-transform:uppercase; margin-bottom:6px;">🏆 Aktive Set-Badges (Klick zum Auswählen)</div><div class="chips" style="gap:6px;">${Object.values(cats).map(c => `<span class="chip" style="background:var(--surface); border-color:var(--c-var-border); color:var(--text); font-weight:700; cursor:pointer;" onclick="window.openSetBadgesModal(${J(c.name)})">✨ ${esc(c.name)} <b style="color:var(--success);">(${c.count}x)</b></span>`).join('')}</div></div>`;
+  const groups = buildSetOptions(), stale = staleLiveAds().length;
+  if(!groups.length && !stale){ banner.innerHTML = ''; return; }
+  const kn = groups.filter(x => x.kind === 'korpus').length, cn = groups.length - kn, opts = groups.reduce((s, x) => s + x.options.length, 0);
+  banner.innerHTML = `<div style="background:rgba(16,185,129,0.1); border:1px solid var(--c-var-border); border-radius:10px; padding:8px 12px; cursor:pointer;" onclick="window.openSetBadgesModal()"><div style="font-size:11px; font-weight:800; color:var(--success); text-transform:uppercase;">🏆 Jetzt verkaufbar</div><div style="font-size:13px; margin-top:3px;"><b>${kn}</b> Korpus-Typen${cn ? ` · <b>${cn}</b> Kombis mit Deckplatte` : ''} · <b>${opts}</b> Optionen${stale ? ` · <b style="color:var(--warn);">⚠ ${stale} Anzeige${stale > 1 ? 'n' : ''} prüfen</b>` : ''}</div></div>`;
 };
 window.renderPossibleSets = function(){
   const cont = g('setBadgesContent'); if(!cont) return;
-  let matches = computeActiveSetBadges();
-  if(setFilterCategory) matches = matches.filter(m => (m.categoryName || 'Set') === setFilterCategory);
-  if(!matches.length){ cont.innerHTML = '<div class="empty">Aktuell erfüllt kein Türen-Bestand diese Kategorie.</div>'; return; }
-  window.__setMatches = matches;
-  cont.innerHTML = `${setFilterCategory ? `<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;"><span style="font-size:12px; color:var(--muted);">Kategorie: <b>${esc(setFilterCategory)}</b></span><button type="button" class="btn btn-ghost" style="padding:2px 8px; font-size:11px;" onclick="window.openSetBadgesModal('')">Alle anzeigen</button></div>` : ''}<div style="display:grid; gap:8px; max-height:60vh; overflow-y:auto; padding-right:4px;">${matches.map((m, idx) => `<div class="card" style="margin-bottom:0; border-left:4px solid var(--success);"><div class="card-body" style="padding:10px 12px; display:flex; justify-content:space-between; align-items:center; gap:10px;"><div><div style="font-size:11px; font-weight:800; color:var(--success); text-transform:uppercase;">🚪 ${esc(m.doorArt)} · Gr. ${esc(m.doorSize)} · ${esc(m.color)} (${m.availDoors} Stk. vorrätig)</div><b style="font-size:14px; color:var(--text);">${esc(m.title)}</b>${m.baubareKorpusse.length ? `<div style="margin-top:6px; display:flex; align-items:center; gap:6px;"><span style="font-size:11px; color:var(--muted); font-weight:bold;">Korpus wählen:</span><select id="selKorpus_${idx}" class="select" style="padding:3px 6px; font-size:11px; width:auto;">${m.baubareKorpusse.map(km => `<option value="${esc(km)}">${esc(km)} (vorrätig: ${getBestaPoss(km, m.color)}x)</option>`).join('')}</select></div>` : ''}</div><button type="button" class="btn btn-primary" style="width:auto; min-height:30px; padding:4px 10px; font-size:11px; font-weight:700; white-space:nowrap;" onclick="window.triggerApplySet(${idx})">🛍️ In Verkauf</button></div></div>`).join('')}</div>`;
+  const groups = buildSetOptions(); window.__setGroups = groups;
+  const prices = state.master.setPrices || {}, live = state.master.liveAds || {};
+  const chip = (on, fn, label) => `<span class="chip ${on ? 'active' : ''}" style="cursor:pointer;" onclick="${fn}">${label}</span>`;
+  let html = `<div class="chips" style="gap:6px; margin-bottom:10px;">${chip(setOnlyMatch, 'window.toggleSetOnlyMatch()', '🎨 Nur gleiche Farbe')}${chip(setMixed, 'window.toggleSetMixed()', '🔀 Mischvarianten (64 + 38/26)')}${chip(false, 'window.editAdTemplate()', '✎ Anzeigen-Vorlage')}${chip(false, 'window.exportKe(\'all\')', '📤 Alle → Enhanced')}${chip(!!state.master.keTemplate, 'window.loadKeTemplate()', state.master.keTemplate ? '📎 Vorlage ✓' : '📎 Vorlage laden')}</div>`;
+  const stale = staleLiveAds();
+  if(stale.length) html += `<div style="background:rgba(210,153,34,0.12); border:1px solid var(--warn); border-radius:8px; padding:8px 10px; margin-bottom:10px;"><div style="font-size:11px; font-weight:800; color:var(--warn); text-transform:uppercase; margin-bottom:4px;">⚠ Eingestellte Anzeigen, die nicht mehr stimmen</div>${stale.map(([k, a]) => `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:12px; margin-top:4px;"><span style="min-width:0;">${esc(a.title)}<br><span style="color:var(--muted);">seit ${esc(fmtDate(a.since))}</span></span><button type="button" class="btn btn-danger" style="padding:2px 8px; font-size:11px; width:auto;" onclick="window.removeLiveAd(${J(k)})">Gelöscht ✓</button></div>`).join('')}</div>`;
+  if(!groups.length){ cont.innerHTML = html + '<div class="empty">Aktuell ist kein Korpus mit genügend Türen eines Modells im Bestand vollständig.</div>'; return; }
+  html += `<div style="font-size:12px; color:var(--muted); margin-bottom:8px;">${groups.length} Gruppen · ${groups.reduce((s, x) => s + x.options.length, 0)} Optionen – sortiert nach Standzeit</div>`;
+  const optRow = (grp, gi, o, oi) => {
+    const isLive = !!live[o.key], p = prices[o.key];
+    return `<div style="background:var(--surface2); border-radius:8px; padding:8px 10px; margin-top:6px;${isLive ? ' border:1px solid var(--success);' : ''}">
+      <div style="display:flex; justify-content:space-between; gap:8px; align-items:flex-start;"><div style="min-width:0; flex:1;"><b style="font-size:13px;">${esc(needsLabel(o.needs))} · ${esc(o.art)} · ${esc(o.dcolor)}</b>${o.rule ? ` <span class="chip" style="font-size:9px; padding:1px 6px; cursor:default;">📐 ${esc(o.rule)}</span>` : ''}${o.match ? ' <span class="chip stack" style="font-size:9px; padding:1px 6px;">gleiche Farbe</span>' : ''}<div style="font-size:11px; color:var(--muted); margin-top:2px;">Set-EK ${euro(o.ek)} · ⏱ ${o.days} Tage${o.ovp ? ' · Neupreis Türen ' + euro(o.ovp) : ''}</div></div>
+      <input type="text" inputmode="decimal" class="ek-mini-input" style="width:66px; opacity:1;" placeholder="VK €" value="${p ? esc(String(p).replace('.', ',')) : ''}" onchange="window.setOptionPrice(${gi},${oi},this.value)"></div>
+      <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:6px;"><button type="button" class="btn btn-primary" style="width:auto; min-height:28px; padding:3px 10px; font-size:11px;" onclick="window.applyOption(${gi},${oi})">🛍 In Verkauf</button><button type="button" class="btn btn-ghost" style="padding:3px 8px; font-size:11px;" onclick="window.copyAd(${gi},${oi},'title')">📋 Titel</button><button type="button" class="btn btn-ghost" style="padding:3px 8px; font-size:11px;" onclick="window.copyAd(${gi},${oi},'text')">📋 Anzeigentext</button><button type="button" class="btn btn-ghost" style="padding:3px 8px; font-size:11px;" onclick="window.exportKe('one',${gi},${oi})">📤 Enhanced</button><button type="button" class="btn btn-ghost" style="padding:3px 8px; font-size:11px;${isLive ? ' border-color:var(--success); color:var(--success);' : ''}" onclick="window.toggleAdLive(${gi},${oi})">${isLive ? '✓ eingestellt' : '📣 eingestellt?'}</button></div></div>`;
+  };
+  groups.forEach((grp, gi) => {
+    const g2 = grp.geom, shown = grp.options.slice(0, 6), rest = grp.options.slice(6);
+    const head = grp.kind === 'combo'
+      ? `<b style="font-size:14px;">🧱 ${grp.label ? esc(grp.label) + ' · ' : ''}Kombi ${g2.w} cm · ${esc(grp.color)}</b><div style="font-size:11px; color:var(--muted);">${grp.parts.map(p => esc(p.model) + ' (' + p.geom.w + ')').join(' + ')} + Deckplatte ${esc(grp.plate.width)} (${esc(grp.plate.color)}) · ${g2.w} x ${g2.h} x ${g2.t} cm · ${grp.poss} baubar · EK ${euro(grp.kinfo.ek)}</div>`
+      : `<b style="font-size:14px;">🗄️ ${grp.label ? esc(grp.label) + ' · ' : ''}${esc(grp.model)} · ${esc(grp.color)}</b><div style="font-size:11px; color:var(--muted);">${g2.w} x ${g2.h} x ${g2.t} cm (B x H x T) · ${grp.poss} baubar · Korpus-EK ${euro(grp.kinfo.ek)} · ⏱ ${grp.kinfo.days} Tage</div>`;
+    html += `<div class="card" style="margin-bottom:10px; border-left:4px solid ${grp.kind === 'combo' ? 'var(--c-art-border)' : 'var(--success)'};"><div class="card-body" style="padding:10px 12px;"><div style="display:flex; justify-content:space-between; gap:8px; align-items:flex-start; flex-wrap:wrap;"><div>${head}</div><div style="display:flex; gap:6px; flex-wrap:wrap;"><button type="button" class="btn btn-ghost" style="padding:3px 8px; font-size:11px;" onclick="window.copyAd(${gi},-1,'title')">📋 Sammel-Titel</button><button type="button" class="btn btn-ghost" style="padding:3px 8px; font-size:11px;" onclick="window.copyAd(${gi},-1,'text')">📋 Sammel-Anzeige</button><button type="button" class="btn btn-ghost" style="padding:3px 8px; font-size:11px;" onclick="window.exportKe('group',${gi})">📤 Alle Optionen</button></div></div>${shown.map((o, oi) => optRow(grp, gi, o, oi)).join('')}${rest.length ? `<details style="margin-top:6px;"><summary style="cursor:pointer; font-size:12px; color:var(--primary);">… ${rest.length} weitere Optionen</summary>${rest.map((o, k) => optRow(grp, gi, o, k + 6)).join('')}</details>` : ''}</div></div>`;
+  });
+  cont.innerHTML = html;
 };
-window.triggerApplySet = function(idx){
-  const m = window.__setMatches?.[idx]; if(!m) return;
-  const sel = g(`selKorpus_${idx}`);
-  window.applySetToCart(sel ? sel.value : '', m.doorArt, m.color, m.doorSize, m.doorCount, m.title);
+
+// ==================== EXPORT FÜR „KLEINANZEIGEN ENHANCED“ (Inventar-Import, Format ke6-inventory v1) ====================
+// Die Kategorie-ID, der Ort, der Versand und die Attribute stammen aus einer Vorlage: einer Besta-Anzeige aus dem
+// eigenen Inventar-Export der Erweiterung. So müssen keine IDs geraten werden.
+const KE_NUL = String.fromCharCode(0), KE_MAX = String.fromCharCode(0xffff);
+function keExtractTemplate(inv){
+  const arts = Array.isArray(inv?.articles) ? inv.articles : [];
+  if(!arts.length) throw new Error('Keine Artikel in der Datei gefunden.');
+  const pick = arts.find(a => /besta/i.test(a.title || '')) || arts[0];
+  const pd = (pick.platformData || []).find(p => p.platform === 'kleinanzeigen') || {};
+  const raw = {};
+  Object.entries(pd.raw || {}).forEach(([k, v]) => { if(!/^adImages\[/.test(k) && !['title', 'description', 'priceAmount'].includes(k)) raw[k] = v; });
+  return { fromTitle: pick.title || '', isBesta: /besta/i.test(pick.title || ''), category: pick.category || null, location: pick.location || null, shipping: pick.shipping || null, attributes: pick.attributes || null, raw };
+}
+window.loadKeTemplate = function(){
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json';
+  inp.onchange = () => {
+    const f = inp.files && inp.files[0]; if(!f) return;
+    const r = new FileReader();
+    r.onerror = () => alert('Datei konnte nicht gelesen werden.');
+    r.onload = e => {
+      try{
+        const t = keExtractTemplate(JSON.parse(e.target.result));
+        state.master.keTemplate = t; save();
+        window.renderPossibleSets();
+        toast(t.isBesta ? `Vorlage geladen: ${t.fromTitle.slice(0, 40)} ✓` : 'Vorlage geladen – aber keine Besta-Anzeige gefunden (erste Anzeige genommen)');
+      }catch(err){ alert('Vorlage nicht lesbar: ' + err.message); }
+    };
+    r.readAsText(f);
+  };
+  inp.click();
 };
-window.applySetToCart = function(kModel, doorArt, col, doorSize, doorCount, setName){
-  window.closeSetBadgesModal(); window.switchPage('sell');
-  if(kModel && BESTA_BOM[kModel]) window.addSellKorpusComplete(kModel, col);
-  const artN = norm(doorArt), szN = digits(doorSize), cl = norm(col); let picked = 0;
-  for(const item of state.open){
-    if(picked >= doorCount) break;
-    if(item && norm(item.group) === 'besta' && norm(item.productType).includes('tür') && norm(item.article) === artN && digits(item.size) === szN && norm(item.color || 'Weiß') === cl && item.instances){
-      for(const inst of item.instances){
-        if(picked < doorCount && !state.sellCart.some(c => c.inst && c.inst.id === inst.id)){ state.sellCart.push({ item, inst }); picked++; }
-      }
-    }
+function keArticle(grp, o){
+  const tpl = state.master.keTemplate || {}, ad = adContent(grp, o), price = Math.round(num((state.master.setPrices || {})[o.key]) * 100) / 100;
+  const now = new Date().toISOString(), id = uid(), fold = ad.title.toLowerCase();
+  const raw = Object.assign({}, tpl.raw || {}, { adType: 'OFFER', title: ad.title, description: ad.text, priceType: 'FIXED', priceAmount: String(price) });
+  const origin = hashKey('h', o.key + '|' + id);
+  return {
+    id, state: 'draft', listingType: 'offer', title: ad.title, reference: '', description: ad.text,
+    price: { amount: price, currency: 'EUR', type: 'fixed' },
+    category: tpl.category || { platformIds: {}, clasifyId: null, label: 'Wohnzimmer', subcategory: null },
+    location: tpl.location || { country: null, zip: null, city: null, street: null, latitude: null, longitude: null, locationId: null },
+    shipping: tpl.shipping || { pickup: true, delivery: false, individualPrice: null },
+    attributes: tpl.attributes || { brand: null, model: null, condition: null, color: null, year: null, quantity: null },
+    platformData: [{ platform: 'kleinanzeigen', raw, syncedAt: now, isPrimary: true, derivation: 'native' }],
+    publications: [], folderId: null,
+    source: { origin: 'kleinanzeigen-hero', originId: origin, originUrl: null, importedAt: now },
+    createdAt: now, updatedAt: now, plannedCount: '00000', titleFold: fold, publicationKeys: [],
+    originKey: 'kleinanzeigen-hero:' + origin,
+    priceSortKey: String(Math.round(price * 100)).padStart(12, '0') + KE_NUL + fold,
+    referenceSortKey: KE_MAX + KE_NUL + fold, salesAssistantSortKey: '0' + KE_NUL + fold, salesAssistantStateSortKey: KE_MAX + KE_NUL + fold,
+    listedSinceSortKey: KE_MAX + KE_NUL + fold   // Entwurf ohne aktive Veröffentlichung
+  };
+}
+// scope: 'one' (gi, oi) · 'group' (gi) · 'all'
+window.exportKe = function(scope, gi, oi){
+  const groups = window.__setGroups || buildSetOptions(); let picks = [];
+  if(scope === 'one'){ const o = groups[gi]?.options[oi]; if(o) picks.push([groups[gi], o]); }
+  else (scope === 'group' ? [groups[gi]] : groups).forEach(grp => grp && grp.options.forEach(o => picks.push([grp, o])));
+  if(!picks.length) return toast('Nichts zu exportieren.');
+  if(scope === 'all'){ // schon eingestellte Varianten nicht nochmal exportieren (Duplikate!)
+    const live = state.master.liveAds || {}, before = picks.length; picks = picks.filter(([, o]) => !live[o.key]);
+    if(!picks.length) return toast('Alle Optionen sind bereits als eingestellt markiert.');
+    if(before !== picks.length) toast(`${before - picks.length} bereits eingestellte übersprungen`);
   }
-  setVal('sellBaseName', setName); window.renderSellCart(); window.renderSellQuick(); toast(`"${setName}" in den Verkaufskorb gelegt ✓`);
+  const prices = state.master.setPrices || {}, noPrice = picks.filter(([, o]) => !(num(prices[o.key]) > 0)).length;
+  if(noPrice){
+    if(!confirm(`${noPrice} von ${picks.length} Optionen haben noch keinen VK-Preis.\nOK = diese überspringen und den Rest exportieren\nAbbrechen = zuerst Preise eintragen`)) return;
+    picks = picks.filter(([, o]) => num(prices[o.key]) > 0); if(!picks.length) return;
+  }
+  if(!state.master.keTemplate && !confirm('Es ist noch keine Vorlage geladen. Kategorie, Ort und Versand musst du dann in der Erweiterung selbst nachtragen.\n\nTipp: Vorher „📎 Vorlage laden“ (Inventar-Export mit einer Besta-Anzeige).\n\nTrotzdem exportieren?')) return;
+  const data = { format: 'ke6-inventory', version: 1, articles: picks.map(([grp, o]) => keArticle(grp, o)), folders: [], notes: [], images: [], documents: [] };
+  triggerDownload(data, `besta-sets-enhanced-${today()}.json`);
+  toast(`${data.articles.length} Anzeige${data.articles.length > 1 ? 'n' : ''} exportiert – in Enhanced unter Inventar importieren ✓`);
 };
 
 // ==================== BEREINIGUNG ====================
